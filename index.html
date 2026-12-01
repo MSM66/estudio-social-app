@@ -29,7 +29,7 @@
 #lock small{display:block;margin-top:22px;color:#8a6a2e;font-size:12px}
 #upd{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:9999;background:#14243b;color:#f4f2ee;border-radius:10px;padding:12px 14px;display:flex;gap:10px;align-items:center;font:14px/1.4 system-ui,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.25)}
 #upd button{margin-left:auto;background:#b08848;color:#14243b;border:0;border-radius:8px;padding:8px 12px;font-weight:600;font-size:14px}</style>
-<script>window.ESTUDIO_PWA=true;window.ESTUDIO_VERSION="20261201.0327";window.ESTUDIO_VAULT={"v":"20261201.0327","iter":600000,"salt":"h7nQiCkNudlYFdzL3VHCgg==","datos":"datos-20261201.0327.enc","wrap":"tydvHPNzLumOfEeRhehgaK0ppBSrm2+4vMnEYlHxIFNfjqbn9EJY3PbKRtAXYBjbV7CBU/qVLE/45gc8","supa":{"url":"https://zrjsayzjujenfcwdfhrn.supabase.co","key":"sb_publishable_Bw7vJEP2Em8HkXxZgER6mg_vtsebW_a"}};</script>
+<script>window.ESTUDIO_PWA=true;window.ESTUDIO_VERSION="20261201.0338";window.ESTUDIO_VAULT={"v":"20261201.0338","iter":600000,"salt":"h7nQiCkNudlYFdzL3VHCgg==","datos":"datos-20261201.0338.enc","wrap":"d01fcMIoWsBIrL0U/wCTkNqNHp032sZWBKOdL5A8hoKRwZkhiniScL3VZvGwGBFau/x98jADj+gGxy9U","supa":{"url":"https://zrjsayzjujenfcwdfhrn.supabase.co","key":"sb_publishable_Bw7vJEP2Em8HkXxZgER6mg_vtsebW_a"}};</script>
 <script>/* Estudio Social · acceso.
    - Con correo (Supabase): datos en vivo y tus notas se guardan en la base.
    - Con contraseña: abre la copia cifrada que dejó Claude, sin conexión y en solo lectura.
@@ -197,25 +197,28 @@
     $('goMail').onclick = function () { show('lockMail'); msg(''); $('lockEmail').focus(); };
     $('goPw').onclick = function () { show('lockPwForm'); msg(''); $('lockPw').focus(); };
     [].forEach.call(document.querySelectorAll('[data-back]'), function (b) { b.onclick = function () { show('lockChoose'); msg(''); }; });
-    $('lockMail').onsubmit = async function (ev) {
-      ev.preventDefault(); var email = $('lockEmail').value.trim(); if (!email) return;
-      var b = $('lockMail').querySelector('button[type=submit]'); b.disabled = true; msg('Enviando el código…');
-      try { await auth('otp', { email: email, create_user: true }); show('lockCode'); msg('Te envié un código a tu correo. Escríbelo aquí.'); $('lockOtp').focus(); }
-      catch (e) { msg(e.status === 429 ? 'Demasiados intentos. Espera unos minutos y vuelve a intentarlo.' : 'No se pudo enviar el código (' + e.message + ').'); }
-      b.disabled = false;
-    };
-    $('lockCode').onsubmit = async function (ev) {
-      ev.preventDefault(); var code = $('lockOtp').value.replace(/[^0-9]/g, ''); if (!code) return;
-      var b = $('lockCode').querySelector('button[type=submit]'); b.disabled = true; msg('Comprobando…');
+    async function enter(signup) {
+      var email = $('lockEmail').value.trim(), pass = $('lockPass').value;
+      if (!email || !pass) { msg('Escribe tu correo y tu contraseña.'); return; }
+      if (signup && pass.length < 10) { msg('Para crear la cuenta usa una contraseña de al menos 10 caracteres.'); return; }
+      var bs = $('lockMail').querySelectorAll('button'); [].forEach.call(bs, function (x) { x.disabled = true; });
+      msg(signup ? 'Creando tu cuenta…' : 'Entrando…');
       try {
-        keep(await auth('verify', { type: 'email', email: $('lockEmail').value.trim(), token: code }));
+        var j = signup ? await auth('signup', { email: email, password: pass }) : await auth('token?grant_type=password', { email: email, password: pass });
+        if (!j.access_token) { msg('La cuenta quedó creada, pero Supabase pide confirmarla por correo. Dile a Claude.'); [].forEach.call(bs, function (x) { x.disabled = false; }); return; }
+        keep(j);
         var k = await imgKeyFromDb(); await idbPut('img', k); await openLive(k);
       } catch (e) {
-        b.disabled = false;
+        [].forEach.call(bs, function (x) { x.disabled = false; });
         if (e.code === 'no_miembro') { msg('Entraste, pero tu cuenta aún no está habilitada. Dile a Claude «ya entré a la app» y vuelve a abrirla.'); return; }
-        msg(e.status === 403 || e.status === 400 || /expired|invalid/i.test(e.message) ? 'Código incorrecto o vencido. Revisa el último correo o pide otro.' : 'No se pudo entrar (' + e.message + ').');
+        if (e.code === 'user_already_exists' || /already registered/i.test(e.message)) { msg('Ese correo ya tiene cuenta: toca «Entrar».'); return; }
+        if (e.code === 'invalid_credentials' || e.status === 400) { msg(signup ? 'No se pudo crear la cuenta (' + e.message + ').' : 'Correo o contraseña incorrectos. Si es tu primera vez, toca «Crear mi cuenta».'); return; }
+        if (e.code === 'signup_disabled' || /signups not allowed/i.test(e.message)) { msg('Las cuentas nuevas están cerradas. Usa «Entrar» con tu cuenta.'); return; }
+        msg(e.status === 429 ? 'Demasiados intentos. Espera unos minutos.' : 'No se pudo entrar (' + e.message + ').');
       }
-    };
+    }
+    $('lockMail').onsubmit = function (ev) { ev.preventDefault(); enter(false); };
+    $('lockSignup').onclick = function () { enter(true); };
     $('lockPwForm').onsubmit = async function (ev) {
       ev.preventDefault(); var pw = $('lockPw').value; if (!pw) return;
       var b = $('lockPwForm').querySelector('button[type=submit]'); b.disabled = true; msg('Abriendo…');
@@ -244,7 +247,7 @@
     if (wantLogin) { ui(); show('lockMail'); $('lockEmail').focus(); return; }
     if (fromLink) {
       try { var kl = await imgKeyFromDb(); await idbPut('img', kl); await openLive(kl); return; }
-      catch (e) { ui(); msg(e.code === 'no_miembro' ? 'Entraste, pero tu cuenta aún no está habilitada. Dile a Claude «ya entré a la app» y vuelve a abrirla.' : 'No se pudo entrar con el enlace. Prueba con el código.'); return; }
+      catch (e) { ui(); msg(e.code === 'no_miembro' ? 'Entraste, pero tu cuenta aún no está habilitada. Dile a Claude «ya entré a la app» y vuelve a abrirla.' : 'No se pudo entrar con el enlace. Entra con tu correo y contraseña.'); return; }
     }
     var k = await idbGet('img');
     if (k && getSession()) { try { await openLive(k); return; } catch (e) { if (getSession()) { try { await openOffline(k); return; } catch (e2) {} } } }
@@ -262,20 +265,17 @@
 <div id="lockBusy">Abriendo…</div>
 <div id="lockChoose" hidden>
 <p>Este celular recordará cómo entraste.</p>
-<button type="button" id="goMail">Entrar con mi correo</button>
-<p class="hint">En vivo: tus notas, aprobaciones y encargos se guardan al instante.</p>
+<button type="button" id="goMail">Entrar con mi cuenta</button>
+<p class="hint">En vivo, con correo y contraseña: tus notas, aprobaciones y encargos se guardan al instante.</p>
 <button type="button" id="goPw" class="alt">Usar la contraseña</button>
 <p class="hint">Sin conexión: ves la última copia que dejó Claude.</p>
 </div>
-<form id="lockMail" hidden>
-<p>Te enviaremos un código de 6 dígitos.</p>
-<input id="lockEmail" type="email" name="email" autocomplete="email" inputmode="email" placeholder="Tu correo" required>
-<button type="submit">Enviar código</button>
-<button type="button" class="link" data-back="1">Volver</button>
-</form>
-<form id="lockCode" hidden>
-<input id="lockOtp" type="text" name="otp" autocomplete="one-time-code" inputmode="numeric" maxlength="10" placeholder="Código del correo" required>
+<form id="lockMail" hidden autocomplete="on">
+<p>Tu cuenta del estudio en Supabase.</p>
+<input id="lockEmail" type="email" name="email" autocomplete="username" inputmode="email" placeholder="Tu correo" required>
+<input id="lockPass" type="password" name="password" autocomplete="current-password" placeholder="Contraseña de tu cuenta" required style="margin-top:8px">
 <button type="submit">Entrar</button>
+<button type="button" id="lockSignup" class="alt">Crear mi cuenta (primera vez)</button>
 <button type="button" class="link" data-back="1">Volver</button>
 </form>
 <form id="lockPwForm" hidden autocomplete="on">
@@ -633,8 +633,8 @@ function setConn(ok,code){var d=$("dot"),t=$("conntext"),b=$("offline");
   else if(S.seeded){d.className="dot";t.textContent="Solo lectura · datos al "+(S.snapshot?fmtDT(S.snapshot):"último cambio de Claude");if(b)b.hidden=false}
   else{d.className="dot off";t.textContent="No se pudo conectar con la base del estudio"+(code?" ("+code+")":"")+". Recarga la página."}}
 function pwaTexts(){if(!IS_PWA)return;var b=$("offline");
-  if(b)b.innerHTML="<b>Sin conexión con la base del estudio</b>Ves la copia que dejó Claude. Para que tus notas, aprobaciones y encargos se guarden directamente, entra con tu correo. Mientras tanto, los botones abren un issue en GitHub ya relleno."+
-    '<div style="display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.6rem">'+(window.ESTUDIO_LOGIN?'<button class="btn primary" type="button" onclick="ESTUDIO_LOGIN()">Entrar con mi correo</button>':'')+(window.ESTUDIO_FORGET?'<button class="btn" type="button" onclick="ESTUDIO_FORGET()">Olvidar este celular</button>':'')+'</div>';
+  if(b)b.innerHTML="<b>Sin conexión con la base del estudio</b>Ves la copia que dejó Claude. Para que tus notas, aprobaciones y encargos se guarden directamente, entra con tu cuenta. Mientras tanto, los botones abren un issue en GitHub ya relleno."+
+    '<div style="display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.6rem">'+(window.ESTUDIO_LOGIN?'<button class="btn primary" type="button" onclick="ESTUDIO_LOGIN()">Entrar con mi cuenta</button>':'')+(window.ESTUDIO_FORGET?'<button class="btn" type="button" onclick="ESTUDIO_FORGET()">Olvidar este celular</button>':'')+'</div>';
   var f=$("pwaFoot");if(!f){f=document.createElement("p");f.id="pwaFoot";f.style.cssText="text-align:center;font-size:12px;color:var(--muted);margin:2rem 0 4rem";document.body.appendChild(f)}
   f.innerHTML=(window.ESTUDIO_LIVE?'Conectado con tu correo · <button type="button" onclick="ESTUDIO_LOGOUT()" style="background:none;border:0;color:var(--accent);text-decoration:underline;font:inherit;cursor:pointer">Cerrar sesión</button> · ':'')+'Versión '+esc(window.ESTUDIO_VERSION||"")+' · Hecho con IA y revisado por humano.'}
 function loadSeed(){
@@ -1051,8 +1051,8 @@ if(window.ESTUDIO_VAULT){window.ESTUDIO_START=function(){route();boot()}}else{ro
 <script>
 (function(){if(!("serviceWorker" in navigator))return;var waiting=null,reloading=false;
 function show(w){waiting=w;document.getElementById("upd").hidden=false}
-document.getElementById("updBtn").addEventListener("click",function(){if(waiting)waiting.postMessage("SKIP_WAITING");else location.reload()});
-navigator.serviceWorker.addEventListener("controllerchange",function(){if(reloading)return;reloading=true;location.reload()});
+var wanted=false;document.getElementById("updBtn").addEventListener("click",function(){wanted=true;if(waiting)waiting.postMessage("SKIP_WAITING");else location.reload()});
+navigator.serviceWorker.addEventListener("controllerchange",function(){if(reloading||!wanted)return;reloading=true;location.reload()});
 navigator.serviceWorker.register("sw.js").then(function(reg){
   if(reg.waiting&&navigator.serviceWorker.controller)show(reg.waiting);
   reg.addEventListener("updatefound",function(){var n=reg.installing;if(!n)return;n.addEventListener("statechange",function(){if(n.state==="installed"&&navigator.serviceWorker.controller)show(n)})});
