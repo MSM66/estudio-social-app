@@ -22,79 +22,233 @@
 #lock input{width:100%;box-sizing:border-box;font-size:17px;padding:12px 14px;border:1px solid #ddd6ca;border-radius:10px;background:#fff;color:#14243b}
 #lock button{width:100%;margin-top:10px;font-size:16px;font-weight:600;padding:12px;border:0;border-radius:10px;background:#14243b;color:#f4f2ee}
 #lock button:disabled{opacity:.6}
+#lock button.alt{background:#fff;color:#14243b;border:1px solid #b08848}
+#lock button.link{background:none;color:#8a6a2e;font-weight:500;font-size:14px;padding:8px}
+#lock p.hint{margin:6px 0 16px;font-size:12.5px}
 #lockMsg{min-height:1.5em;margin-top:10px;font-size:14px;color:#a3342c}
 #lock small{display:block;margin-top:22px;color:#8a6a2e;font-size:12px}
 #upd{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:9999;background:#14243b;color:#f4f2ee;border-radius:10px;padding:12px 14px;display:flex;gap:10px;align-items:center;font:14px/1.4 system-ui,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.25)}
 #upd button{margin-left:auto;background:#b08848;color:#14243b;border:0;border-radius:8px;padding:8px 12px;font-weight:600;font-size:14px}</style>
-<script>window.ESTUDIO_PWA=true;window.ESTUDIO_VERSION="20261201.0312";window.ESTUDIO_VAULT={"v":"20261201.0312","iter":600000,"salt":"h7nQiCkNudlYFdzL3VHCgg==","datos":"datos-20261201.0312.enc"};</script>
-<script>/* Estudio Social · acceso cifrado. Los datos y las láminas viajan cifrados (AES-GCM, clave PBKDF2-SHA-256).
-   La clave derivada queda guardada en este dispositivo (IndexedDB, no exportable) para no pedir la contraseña cada vez. */
+<script>window.ESTUDIO_PWA=true;window.ESTUDIO_VERSION="20261201.0327";window.ESTUDIO_VAULT={"v":"20261201.0327","iter":600000,"salt":"h7nQiCkNudlYFdzL3VHCgg==","datos":"datos-20261201.0327.enc","wrap":"tydvHPNzLumOfEeRhehgaK0ppBSrm2+4vMnEYlHxIFNfjqbn9EJY3PbKRtAXYBjbV7CBU/qVLE/45gc8","supa":{"url":"https://zrjsayzjujenfcwdfhrn.supabase.co","key":"sb_publishable_Bw7vJEP2Em8HkXxZgER6mg_vtsebW_a"}};</script>
+<script>/* Estudio Social · acceso.
+   - Con correo (Supabase): datos en vivo y tus notas se guardan en la base.
+   - Con contraseña: abre la copia cifrada que dejó Claude, sin conexión y en solo lectura.
+   Las láminas y el PDF están cifrados en GitHub Pages con una clave de imágenes (AES-GCM).
+   Esa clave llega desde la base (solo para miembros) o se desenvuelve con tu contraseña,
+   y queda guardada en este dispositivo (IndexedDB, no exportable). */
 (function () {
-  var V = window.ESTUDIO_VAULT;
+  var V = window.ESTUDIO_VAULT, SB = V.supa, SKEY = 'estudio-sesion';
+
+  /* ---------- utilidades ---------- */
   function b64(s) { var b = atob(s), u = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; }
+  function $(id) { return document.getElementById(id); }
   function idb() {
     return new Promise(function (res, rej) {
-      var r = indexedDB.open('estudio-clave', 1);
-      r.onupgradeneeded = function () { r.result.createObjectStore('k'); };
+      var r = indexedDB.open('estudio-clave', 2);
+      r.onupgradeneeded = function () { if (!r.result.objectStoreNames.contains('k')) r.result.createObjectStore('k'); };
       r.onsuccess = function () { res(r.result); };
       r.onerror = function () { rej(r.error); };
     });
   }
-  function getKey() {
+  function idbGet(name) {
     return idb().then(function (db) {
-      return new Promise(function (res) { var q = db.transaction('k').objectStore('k').get(V.salt); q.onsuccess = function () { res(q.result || null); }; q.onerror = function () { res(null); }; });
+      return new Promise(function (res) { var q = db.transaction('k').objectStore('k').get(name); q.onsuccess = function () { res(q.result || null); }; q.onerror = function () { res(null); }; });
     }).catch(function () { return null; });
   }
-  function putKey(k) {
+  function idbPut(name, v) {
     return idb().then(function (db) {
-      return new Promise(function (res) { var tx = db.transaction('k', 'readwrite'); var st = tx.objectStore('k'); st.clear(); st.put(k, V.salt); tx.oncomplete = res; tx.onerror = res; });
+      return new Promise(function (res) { var tx = db.transaction('k', 'readwrite'); tx.objectStore('k').put(v, name); tx.oncomplete = res; tx.onerror = res; });
     }).catch(function () {});
   }
-  function forget() {
+  function idbClear() {
     return idb().then(function (db) {
       return new Promise(function (res) { var tx = db.transaction('k', 'readwrite'); tx.objectStore('k').clear(); tx.oncomplete = res; tx.onerror = res; });
     }).catch(function () {});
   }
-  function derive(pw) {
+  function getSession() { try { return JSON.parse(localStorage.getItem(SKEY) || 'null'); } catch (e) { return null; } }
+  function setSession(s) { try { if (s) localStorage.setItem(SKEY, JSON.stringify(s)); else localStorage.removeItem(SKEY); } catch (e) {} }
+
+  /* ---------- cifrado ---------- */
+  function dec(key, buf) { var u = new Uint8Array(buf); return crypto.subtle.decrypt({ name: 'AES-GCM', iv: u.slice(0, 12) }, key, u.slice(12)); }
+  function importImgKey(raw) { return crypto.subtle.importKey('raw', raw, { name: 'AES-GCM' }, false, ['decrypt']); }
+  function derivePw(pw) {
     return crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveKey']).then(function (base) {
       return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: b64(V.salt), iterations: V.iter, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
     });
   }
-  function dec(key, buf) { var u = new Uint8Array(buf); return crypto.subtle.decrypt({ name: 'AES-GCM', iv: u.slice(0, 12) }, key, u.slice(12)); }
+  async function imgKeyFromPassword(pw) { var k = await derivePw(pw); return importImgKey(await dec(k, b64(V.wrap).buffer)); }
   function getBuf(p) { return fetch(p).then(function (r) { if (!r.ok) throw new Error('falta ' + p); return r.arrayBuffer(); }); }
   function mime(p) { return /[.]pdf$/.test(p) ? 'application/pdf' : /[.]png$/.test(p) ? 'image/png' : /[.]jpe?g$/.test(p) ? 'image/jpeg' : 'application/octet-stream'; }
   function walk(o, fn) { if (o && typeof o === 'object') for (var k in o) { if (typeof o[k] === 'string') fn(o, k); else walk(o[k], fn); } }
-
-  async function openWith(key) {
-    var seed = JSON.parse(new TextDecoder().decode(await dec(key, await getBuf(V.datos))));
+  var BLOBS = {};
+  async function decryptPaths(key, obj) {
     var paths = [];
-    walk(seed, function (o, k) { if (/^img[/]/.test(o[k]) && paths.indexOf(o[k]) < 0) paths.push(o[k]); });
-    var map = {};
-    await Promise.all(paths.map(async function (p) { var b = await dec(key, await getBuf(p + '.enc')); map[p] = URL.createObjectURL(new Blob([b], { type: mime(p) })); }));
-    walk(seed, function (o, k) { if (map[o[k]]) o[k] = map[o[k]]; });
-    document.getElementById('seed').textContent = JSON.stringify(seed);
-    document.getElementById('lock').remove();
-    document.getElementById('estudio-app').hidden = false;
+    walk(obj, function (o, k) { if (/^img[/]/.test(o[k]) && !BLOBS[o[k]] && paths.indexOf(o[k]) < 0) paths.push(o[k]); });
+    await Promise.all(paths.map(async function (p) {
+      try { var b = await dec(key, await getBuf(p + '.enc')); BLOBS[p] = URL.createObjectURL(new Blob([b], { type: mime(p) })); } catch (e) {}
+    }));
+  }
+  function mapUrls(obj) { var c = JSON.parse(JSON.stringify(obj)); walk(c, function (o, k) { if (BLOBS[o[k]]) o[k] = BLOBS[o[k]]; }); return c; }
+
+  /* ---------- Supabase (REST, sin librerías) ---------- */
+  async function auth(path, body) {
+    var r = await fetch(SB.url + '/auth/v1/' + path, { method: 'POST', headers: { apikey: SB.key, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    var j = await r.json().catch(function () { return {}; });
+    if (!r.ok) { var e = new Error(j.msg || j.error_description || j.message || ('error ' + r.status)); e.status = r.status; e.code = j.error_code || j.code; throw e; }
+    return j;
+  }
+  function keep(j) { var s = { access_token: j.access_token, refresh_token: j.refresh_token, expires_at: j.expires_at || (Math.floor(Date.now() / 1000) + (j.expires_in || 3600)) }; setSession(s); return s; }
+  var refreshing = null;
+  async function token() {
+    var s = getSession(); if (!s) throw Object.assign(new Error('sin sesión'), { code: 'sin_sesion' });
+    if (s.expires_at - 60 > Date.now() / 1000) return s.access_token;
+    if (!refreshing) refreshing = auth('token?grant_type=refresh_token', { refresh_token: s.refresh_token }).then(keep).finally(function () { refreshing = null; });
+    try { return (await refreshing).access_token; }
+    catch (e) { if (e.status === 400 || e.status === 401) setSession(null); throw e; }
+  }
+  async function rest(method, query, body, prefer) {
+    var h = { apikey: SB.key, Authorization: 'Bearer ' + (await token()), 'content-type': 'application/json' };
+    if (prefer) h.Prefer = prefer;
+    var r = await fetch(SB.url + '/rest/v1/' + query, { method: method, headers: h, body: body ? JSON.stringify(body) : undefined });
+    if (r.status === 401) { var s = getSession(); if (s) { s.expires_at = 0; setSession(s); } }
+    if (!r.ok) { var j = await r.json().catch(function () { return {}; }); var e = new Error(j.message || ('error ' + r.status)); e.status = r.status; e.code = r.status === 401 || r.status === 403 ? 'not_granted' : 'error'; throw e; }
+    return r.status === 204 ? null : r.json();
+  }
+  function enc(s) { return encodeURIComponent(s); }
+
+  /* Adaptador con la misma forma que la base del artefacto: collection().add/onSnapshot, doc().get/update/set/delete/onSnapshot. */
+  function makeDb(key) {
+    var subs = [];
+    async function rows(col) { return rest('GET', 'documentos?select=id,data&col=eq.' + enc(col)); }
+    async function emit(col) {
+      var mine = subs.filter(function (s) { return s.col === col; }); if (!mine.length) return;
+      try {
+        var r = await rows(col);
+        await decryptPaths(key, r);
+        mine.forEach(function (s) {
+          if (s.id) { var hit = r.filter(function (x) { return x.id === s.id; })[0]; s.cb({ exists: !!hit, id: s.id, data: function () { return hit ? mapUrls(hit.data) : undefined; } }); }
+          else s.cb({ docs: r.map(function (x) { return { id: x.id, data: function () { return mapUrls(x.data); } }; }) });
+        });
+      } catch (e) { mine.forEach(function (s) { if (s.err) s.err(e); }); }
+    }
+    function emitAll() { var seen = {}; subs.forEach(function (s) { if (!seen[s.col]) { seen[s.col] = 1; emit(s.col); } }); }
+    setInterval(function () { if (document.visibilityState === 'visible') emitAll(); }, 30000);
+    document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') emitAll(); });
+    function now() { return new Date().toISOString(); }
+    return {
+      collection: function (col) {
+        return {
+          onSnapshot: function (cb, err) { subs.push({ col: col, cb: cb, err: err }); emit(col); return function () {}; },
+          add: async function (data) {
+            var r = await rest('POST', 'documentos', { col: col, data: data }, 'return=representation');
+            emit(col); return { id: r && r[0] && r[0].id };
+          }
+        };
+      },
+      doc: function (path) {
+        var i = path.indexOf('/'), col = path.slice(0, i), id = path.slice(i + 1);
+        var q = 'documentos?col=eq.' + enc(col) + '&id=eq.' + enc(id);
+        async function raw() { var r = await rest('GET', q + '&select=data'); return r && r[0] ? r[0].data : null; }
+        return {
+          onSnapshot: function (cb, err) { subs.push({ col: col, id: id, cb: cb, err: err }); emit(col); return function () {}; },
+          get: async function () { var d = await raw(); return { exists: !!d, id: id, data: function () { return d ? mapUrls(d) : undefined; } }; },
+          set: async function (data) { await rest('POST', 'documentos?on_conflict=col,id', { col: col, id: id, data: data }, 'resolution=merge-duplicates'); emit(col); },
+          update: async function (patch) {
+            var d = await raw(); if (!d) throw Object.assign(new Error('no existe'), { code: 'not_found' });
+            await rest('PATCH', q, { data: Object.assign(d, patch), actualizado: now() }); emit(col);
+          },
+          delete: async function () { await rest('DELETE', q); emit(col); }
+        };
+      }
+    };
+  }
+
+  /* ---------- arranque ---------- */
+  function start() {
+    $('lock').remove();
+    $('estudio-app').hidden = false;
     window.ESTUDIO_START();
   }
-
-  function ui() {
-    var f = document.getElementById('lockForm'), pw = document.getElementById('lockPw'), msg = document.getElementById('lockMsg'), btn = document.getElementById('lockBtn');
-    document.getElementById('lockBusy').hidden = true; f.hidden = false; pw.focus();
-    f.addEventListener('submit', async function (ev) {
-      ev.preventDefault(); if (!pw.value) return;
-      btn.disabled = true; msg.textContent = 'Abriendo…';
-      try { var k = await derive(pw.value); await openWith(k); putKey(k); }
-      catch (e) { btn.disabled = false; msg.textContent = /falta/.test(String(e && e.message)) ? 'No se pudieron descargar los datos. Revisa la conexión.' : 'Contraseña incorrecta.'; pw.select(); }
-    });
+  async function openLive(key) {
+    // comprueba acceso y precarga las láminas de las piezas
+    var piezas = await rest('GET', 'documentos?select=data&col=eq.piezas');
+    await decryptPaths(key, piezas);
+    window.ESTUDIO_DB = makeDb(key);
+    window.ESTUDIO_LIVE = true;
+    start();
+  }
+  async function openOffline(key) {
+    var seed = JSON.parse(new TextDecoder().decode(await dec(key, await getBuf(V.datos))));
+    await decryptPaths(key, seed);
+    $('seed').textContent = JSON.stringify(mapUrls(seed));
+    start();
+  }
+  async function imgKeyFromDb() {
+    var r = await rest('GET', 'secretos?select=valor&nombre=eq.imagenes');
+    if (!r || !r[0]) throw Object.assign(new Error('sin acceso'), { code: 'no_miembro' });
+    return importImgKey(b64(r[0].valor));
   }
 
-  window.ESTUDIO_FORGET = function () { forget().then(function () { location.reload(); }); };
+  /* ---------- interfaz ---------- */
+  function show(id) { ['lockBusy', 'lockChoose', 'lockMail', 'lockCode', 'lockPwForm'].forEach(function (x) { var e = $(x); if (e) e.hidden = x !== id; }); }
+  function msg(t) { $('lockMsg').textContent = t || ''; }
+  function ui() {
+    show('lockChoose'); msg('');
+    $('goMail').onclick = function () { show('lockMail'); msg(''); $('lockEmail').focus(); };
+    $('goPw').onclick = function () { show('lockPwForm'); msg(''); $('lockPw').focus(); };
+    [].forEach.call(document.querySelectorAll('[data-back]'), function (b) { b.onclick = function () { show('lockChoose'); msg(''); }; });
+    $('lockMail').onsubmit = async function (ev) {
+      ev.preventDefault(); var email = $('lockEmail').value.trim(); if (!email) return;
+      var b = $('lockMail').querySelector('button[type=submit]'); b.disabled = true; msg('Enviando el código…');
+      try { await auth('otp', { email: email, create_user: true }); show('lockCode'); msg('Te envié un código a tu correo. Escríbelo aquí.'); $('lockOtp').focus(); }
+      catch (e) { msg(e.status === 429 ? 'Demasiados intentos. Espera unos minutos y vuelve a intentarlo.' : 'No se pudo enviar el código (' + e.message + ').'); }
+      b.disabled = false;
+    };
+    $('lockCode').onsubmit = async function (ev) {
+      ev.preventDefault(); var code = $('lockOtp').value.replace(/[^0-9]/g, ''); if (!code) return;
+      var b = $('lockCode').querySelector('button[type=submit]'); b.disabled = true; msg('Comprobando…');
+      try {
+        keep(await auth('verify', { type: 'email', email: $('lockEmail').value.trim(), token: code }));
+        var k = await imgKeyFromDb(); await idbPut('img', k); await openLive(k);
+      } catch (e) {
+        b.disabled = false;
+        if (e.code === 'no_miembro') { msg('Entraste, pero tu cuenta aún no está habilitada. Dile a Claude «ya entré a la app» y vuelve a abrirla.'); return; }
+        msg(e.status === 403 || e.status === 400 || /expired|invalid/i.test(e.message) ? 'Código incorrecto o vencido. Revisa el último correo o pide otro.' : 'No se pudo entrar (' + e.message + ').');
+      }
+    };
+    $('lockPwForm').onsubmit = async function (ev) {
+      ev.preventDefault(); var pw = $('lockPw').value; if (!pw) return;
+      var b = $('lockPwForm').querySelector('button[type=submit]'); b.disabled = true; msg('Abriendo…');
+      try { var k = await imgKeyFromPassword(pw); await idbPut('img', k); await openOffline(k); }
+      catch (e) { b.disabled = false; msg(/falta/.test(String(e && e.message)) ? 'No se pudieron descargar los datos. Revisa la conexión.' : 'Contraseña incorrecta.'); $('lockPw').select(); }
+    };
+  }
+
+  // Enlace mágico del correo: Supabase vuelve con la sesión en el hash (#access_token=…).
+  var fromLink = false;
+  (function () {
+    var h = location.hash || '';
+    if (h.indexOf('access_token=') < 0) return;
+    var q = {}; h.slice(1).split('&').forEach(function (kv) { var i = kv.indexOf('='); if (i > 0) q[decodeURIComponent(kv.slice(0, i))] = decodeURIComponent(kv.slice(i + 1)); });
+    if (q.access_token && q.refresh_token) { keep({ access_token: q.access_token, refresh_token: q.refresh_token, expires_at: +q.expires_at || 0, expires_in: +q.expires_in || 3600 }); fromLink = true; }
+    history.replaceState(null, '', location.pathname + location.search);
+  })();
+
+  window.ESTUDIO_FORGET = function () { setSession(null); idbClear().then(function () { location.reload(); }); };
+  window.ESTUDIO_LOGIN = function () { setSession(null); try { sessionStorage.setItem('estudio-login', '1'); } catch (e) {} location.reload(); };
+  window.ESTUDIO_LOGOUT = function () { setSession(null); location.reload(); };
 
   document.addEventListener('DOMContentLoaded', async function () {
-    if (!window.crypto || !crypto.subtle) { document.getElementById('lockBusy').textContent = 'Abre la app desde https para poder descifrarla.'; return; }
-    var k = await getKey();
-    if (k) { try { await openWith(k); return; } catch (e) { await forget(); } }
+    if (!window.crypto || !crypto.subtle) { $('lockBusy').textContent = 'Abre la app desde https para poder descifrarla.'; return; }
+    var wantLogin = false; try { wantLogin = sessionStorage.getItem('estudio-login') === '1'; sessionStorage.removeItem('estudio-login'); } catch (e) {}
+    if (wantLogin) { ui(); show('lockMail'); $('lockEmail').focus(); return; }
+    if (fromLink) {
+      try { var kl = await imgKeyFromDb(); await idbPut('img', kl); await openLive(kl); return; }
+      catch (e) { ui(); msg(e.code === 'no_miembro' ? 'Entraste, pero tu cuenta aún no está habilitada. Dile a Claude «ya entré a la app» y vuelve a abrirla.' : 'No se pudo entrar con el enlace. Prueba con el código.'); return; }
+    }
+    var k = await idbGet('img');
+    if (k && getSession()) { try { await openLive(k); return; } catch (e) { if (getSession()) { try { await openOffline(k); return; } catch (e2) {} } } }
+    if (k) { try { await openOffline(k); return; } catch (e) { await idbClear(); } }
     ui();
   });
 })();
@@ -105,14 +259,32 @@
 <div id="lock"><div class="card">
 <img src="icons/icon-192.png" alt="">
 <h1>Estudio Social</h1>
-<p>Escribe la contraseña del estudio. Este celular la recordará.</p>
 <div id="lockBusy">Abriendo…</div>
-<form id="lockForm" hidden autocomplete="on">
+<div id="lockChoose" hidden>
+<p>Este celular recordará cómo entraste.</p>
+<button type="button" id="goMail">Entrar con mi correo</button>
+<p class="hint">En vivo: tus notas, aprobaciones y encargos se guardan al instante.</p>
+<button type="button" id="goPw" class="alt">Usar la contraseña</button>
+<p class="hint">Sin conexión: ves la última copia que dejó Claude.</p>
+</div>
+<form id="lockMail" hidden>
+<p>Te enviaremos un código de 6 dígitos.</p>
+<input id="lockEmail" type="email" name="email" autocomplete="email" inputmode="email" placeholder="Tu correo" required>
+<button type="submit">Enviar código</button>
+<button type="button" class="link" data-back="1">Volver</button>
+</form>
+<form id="lockCode" hidden>
+<input id="lockOtp" type="text" name="otp" autocomplete="one-time-code" inputmode="numeric" maxlength="10" placeholder="Código del correo" required>
+<button type="submit">Entrar</button>
+<button type="button" class="link" data-back="1">Volver</button>
+</form>
+<form id="lockPwForm" hidden autocomplete="on">
 <input type="text" name="username" value="estudio-social" autocomplete="username" hidden readonly>
 <input id="lockPw" type="password" name="password" autocomplete="current-password" placeholder="Contraseña" required>
-<button id="lockBtn" type="submit">Entrar</button>
-<div id="lockMsg" role="alert"></div>
+<button type="submit">Entrar</button>
+<button type="button" class="link" data-back="1">Volver</button>
 </form>
+<div id="lockMsg" role="alert"></div>
 <small>Hecho con IA y revisado por humano.</small>
 </div></div>
 <div id="estudio-app" hidden>
@@ -120,7 +292,7 @@
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,600;8..60,700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@500&display=swap">
+<link rel="stylesheet" media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,600;8..60,700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@500&display=swap">
 <style>
 /* Layout: mesa editorial. Riel de navegación a la izquierda (pestañas arriba en móvil), franja de resumen y una vista por sección: piezas, calendario, hashtags, historial, bandeja para Eva y guía de marca. */
 :root{
@@ -460,7 +632,11 @@ function setConn(ok,code){var d=$("dot"),t=$("conntext"),b=$("offline");
   if(ok){d.className="dot on";t.textContent="En vivo · tus cambios se guardan";if(b)b.hidden=true}
   else if(S.seeded){d.className="dot";t.textContent="Solo lectura · datos al "+(S.snapshot?fmtDT(S.snapshot):"último cambio de Claude");if(b)b.hidden=false}
   else{d.className="dot off";t.textContent="No se pudo conectar con la base del estudio"+(code?" ("+code+")":"")+". Recarga la página."}}
-function pwaTexts(){if(!IS_PWA)return;var b=$("offline");if(b)b.innerHTML="<b>App del Estudio Social</b>Ves la última versión que dejó Claude. Tus notas, aprobaciones y encargos abren un issue en GitHub ya relleno: envíalo y dile a Claude «revisa los issues del estudio». Cuando Claude actualice la app, verás un aviso para cargar la versión nueva."+(window.ESTUDIO_FORGET?' <button class="btn" type="button" style="margin-top:.6rem" onclick="ESTUDIO_FORGET()">Olvidar la contraseña en este celular</button>':'')}
+function pwaTexts(){if(!IS_PWA)return;var b=$("offline");
+  if(b)b.innerHTML="<b>Sin conexión con la base del estudio</b>Ves la copia que dejó Claude. Para que tus notas, aprobaciones y encargos se guarden directamente, entra con tu correo. Mientras tanto, los botones abren un issue en GitHub ya relleno."+
+    '<div style="display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.6rem">'+(window.ESTUDIO_LOGIN?'<button class="btn primary" type="button" onclick="ESTUDIO_LOGIN()">Entrar con mi correo</button>':'')+(window.ESTUDIO_FORGET?'<button class="btn" type="button" onclick="ESTUDIO_FORGET()">Olvidar este celular</button>':'')+'</div>';
+  var f=$("pwaFoot");if(!f){f=document.createElement("p");f.id="pwaFoot";f.style.cssText="text-align:center;font-size:12px;color:var(--muted);margin:2rem 0 4rem";document.body.appendChild(f)}
+  f.innerHTML=(window.ESTUDIO_LIVE?'Conectado con tu correo · <button type="button" onclick="ESTUDIO_LOGOUT()" style="background:none;border:0;color:var(--accent);text-decoration:underline;font:inherit;cursor:pointer">Cerrar sesión</button> · ':'')+'Versión '+esc(window.ESTUDIO_VERSION||"")+' · Hecho con IA y revisado por humano.'}
 function loadSeed(){
   try{var raw=$("seed").textContent;if(!raw||raw.indexOf("/*SEED*/")>=0)return;var s=JSON.parse(raw);
     S.piezas=arr(s.piezas).sort(byDesc("actualizado"));S.historial=arr(s.historial).sort(byDesc("fecha"));
@@ -472,12 +648,16 @@ function byDesc(f){return function(a,b){return String(b[f]||"").localeCompare(St
 
 async function boot(){
   loadSeed(); pwaTexts(); setConn(false); render();
-  if(!window.claude||!window.claude.use){fail({code:"sin visor"});return}
-  window.claude.use("user").then(function(u){if(u&&u.id)return u.id().then(function(id){S.uid=id})}).catch(function(){});
-  window.claude.use("downloads").then(function(d){S.dl=d}).catch(function(){});
+  var appDb=window.ESTUDIO_DB||null;
+  if(IS_PWA&&!appDb){fail({code:"sin conexión"});return}
+  if(!appDb&&(!window.claude||!window.claude.use)){fail({code:"sin visor"});return}
+  if(!appDb){
+    window.claude.use("user").then(function(u){if(u&&u.id)return u.id().then(function(id){S.uid=id})}).catch(function(){});
+    window.claude.use("downloads").then(function(d){S.dl=d}).catch(function(){});
+  }
   S.timer=setTimeout(function(){if(!S.db){fail({code:"sin respuesta en 10 s"})}},10000);
   try{
-    var db=await window.claude.use("db");
+    var db=appDb||await window.claude.use("db");
     if(!db){clearTimeout(S.timer);fail({code:"este visor no da acceso a la base"});return}
     S.db=db;
     snapList(db.collection("piezas"),"piezas",byDesc("actualizado"));
