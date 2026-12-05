@@ -1,5 +1,5 @@
 /* Estudio Social · service worker: página fresca con conexión, copia local sin conexión. */
-const VERSION = '20261205.2220';
+const VERSION = '20261205.2221';
 const CACHE = 'estudio-' + VERSION;
 const FONTS = 'estudio-fonts';
 const CORE = ['./', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
