@@ -29,7 +29,7 @@
 #lock small{display:block;margin-top:22px;color:#8a6a2e;font-size:12px}
 #upd{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:9999;background:#14243b;color:#f4f2ee;border-radius:10px;padding:12px 14px;display:flex;gap:10px;align-items:center;font:14px/1.4 system-ui,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.25)}
 #upd button{margin-left:auto;background:#b08848;color:#14243b;border:0;border-radius:8px;padding:8px 12px;font-weight:600;font-size:14px}</style>
-<script>window.ESTUDIO_PWA=true;window.ESTUDIO_VERSION="20261205.2124";window.ESTUDIO_VAULT={"v":"20261205.2124","iter":600000,"salt":"h7nQiCkNudlYFdzL3VHCgg==","datos":"datos-20261205.2124.enc","wrap":"IU/BcGHgHzy3+5N92AhzwIGAMYQnvHD+osRUbC4TYOltvOLbL9+5jgdQlFZ//aLhf06iYwLxEArYhCJw","supa":{"url":"https://zrjsayzjujenfcwdfhrn.supabase.co","key":"sb_publishable_Bw7vJEP2Em8HkXxZgER6mg_vtsebW_a"}};</script>
+<script>window.ESTUDIO_PWA=true;window.ESTUDIO_VERSION="20261205.2220";window.ESTUDIO_VAULT={"v":"20261205.2220","iter":600000,"salt":"h7nQiCkNudlYFdzL3VHCgg==","datos":"datos-20261205.2220.enc","wrap":"q7YKV65bHNTgNvNKY+VG64+iZlHb7N4cJcDyW9xM5OuICOjIkQZHLSAbJ0QtjRZlqMX83+K/M/MF9a4B","supa":{"url":"https://zrjsayzjujenfcwdfhrn.supabase.co","key":"sb_publishable_Bw7vJEP2Em8HkXxZgER6mg_vtsebW_a"}};</script>
 <script>/* Estudio Social · acceso.
    - Con correo (Supabase): datos en vivo y tus notas se guardan en la base.
    - Con contraseña: abre la copia cifrada que dejó Claude, sin conexión y en solo lectura.
@@ -78,7 +78,7 @@
   }
   async function imgKeyFromPassword(pw) { var k = await derivePw(pw); return importImgKey(await dec(k, b64(V.wrap).buffer)); }
   function getBuf(p) { return fetch(p).then(function (r) { if (!r.ok) throw new Error('falta ' + p); return r.arrayBuffer(); }); }
-  function mime(p) { return /[.]pdf$/.test(p) ? 'application/pdf' : /[.]png$/.test(p) ? 'image/png' : /[.]jpe?g$/.test(p) ? 'image/jpeg' : 'application/octet-stream'; }
+  function mime(p) { return /[.]pdf$/.test(p) ? 'application/pdf' : /[.]png$/.test(p) ? 'image/png' : /[.]jpe?g$/.test(p) ? 'image/jpeg' : /[.]mp4$/.test(p) ? 'video/mp4' : 'application/octet-stream'; }
   function walk(o, fn) { if (o && typeof o === 'object') for (var k in o) { if (typeof o[k] === 'string') fn(o, k); else walk(o[k], fn); } }
   var BLOBS = {};
   async function decryptPaths(key, obj) {
