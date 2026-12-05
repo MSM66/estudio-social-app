@@ -29,7 +29,7 @@
 #lock small{display:block;margin-top:22px;color:#8a6a2e;font-size:12px}
 #upd{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:9999;background:#14243b;color:#f4f2ee;border-radius:10px;padding:12px 14px;display:flex;gap:10px;align-items:center;font:14px/1.4 system-ui,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.25)}
 #upd button{margin-left:auto;background:#b08848;color:#14243b;border:0;border-radius:8px;padding:8px 12px;font-weight:600;font-size:14px}</style>
-<script>window.ESTUDIO_PWA=true;window.ESTUDIO_VERSION="20261205.2221";window.ESTUDIO_VAULT={"v":"20261205.2221","iter":600000,"salt":"h7nQiCkNudlYFdzL3VHCgg==","datos":"datos-20261205.2221.enc","wrap":"tz6zKhEbd+z6neCTwDFuFVle9TbIGPfLiChg2KzQfMEVxxE/ROcqP+ciQxFRi3JOK86p90PS+uS0Oaf8","supa":{"url":"https://zrjsayzjujenfcwdfhrn.supabase.co","key":"sb_publishable_Bw7vJEP2Em8HkXxZgER6mg_vtsebW_a"}};</script>
+<script>window.ESTUDIO_PWA=true;window.ESTUDIO_VERSION="20261205.2229";window.ESTUDIO_VAULT={"v":"20261205.2229","iter":600000,"salt":"h7nQiCkNudlYFdzL3VHCgg==","datos":"datos-20261205.2229.enc","wrap":"pD+HvEx54x/1xQvu0HllY8EUAYJ/HAFlwyjk+6ln4FDz7nHmd6q/Q2w0awsGMky1YX/LAX+1B8iUReQ1","supa":{"url":"https://zrjsayzjujenfcwdfhrn.supabase.co","key":"sb_publishable_Bw7vJEP2Em8HkXxZgER6mg_vtsebW_a"}};</script>
 <script>/* Estudio Social · acceso.
    - Con correo (Supabase): datos en vivo y tus notas se guardan en la base.
    - Con contraseña: abre la copia cifrada que dejó Claude, sin conexión y en solo lectura.
@@ -952,10 +952,18 @@ function renderInbox(){
     '<label class="f" for="eEmpezar">Empezar el (opcional)<input class="i" type="datetime-local" id="eEmpezar"><span class="muted" style="font-size:12px">Claude no lo toma antes de esta fecha y hora.</span></label>'+
     '<label class="f" for="eNotas">Público, tono, fuentes o material que tengas<textarea class="i" id="eNotas"></textarea></label>'+
     (window.ESTUDIO_STORAGE?'<label class="f" for="eImgs">Imágenes de inspiración (opcional, hasta 6)<input class="i" type="file" id="eImgs" accept="image/*" multiple></label>':'')+
-    '<button class="btn primary" type="submit">Dejar encargo para Eva</button><p class="muted" style="font-size:12.5px;margin:0">Eva aplicará la guía de marca y la frase obligatoria. No se publica nada.</p></form></div>';
+    '<button class="btn primary" type="submit">Dejar encargo para Eva</button><p class="muted" style="font-size:12.5px;margin:0">Eva aplicará la guía de marca y la frase obligatoria. No se publica nada.</p></form>'+
+    (window.ESTUDIO_STORAGE?'<form class="panel panel-pad" id="vForm" style="display:grid;gap:.6rem;align-content:start"><h2 style="font-size:1.15rem">Subir audios de voz</h2>'+
+    '<label class="f" for="vPara">¿Para qué Short?<select class="i" id="vPara"><option value="">Varios: uso el nombre de cada archivo</option>'+VOCES.map(function(v){return '<option value="'+v+'">'+v+'</option>'}).join("")+'</select></label>'+
+    '<label class="f" for="vFiles">Audios (m4a, mp3, ogg, wav…; hasta 25 MB cada uno)<input class="i" type="file" id="vFiles" accept="audio/*,.m4a,.mp3,.ogg,.opus,.wav,.aac,.amr,.3gp" multiple required></label>'+
+    '<button class="btn primary" type="submit">Subir audios</button><p class="muted" style="font-size:12.5px;margin:0">Claude los junta con cada vídeo y te enseña el resultado antes de subir nada a YouTube.</p></form>':'')+
+    '</div>';
   el.innerHTML=h;
   hydrateInsp(el);
 }
+var VOCES=["expectativa-1","expectativa-2","expectativa-3","expectativa-4","expectativa-5","capricornio","virgo","libra","aries","acuario","geminis","cancer","tauro","piscis","leo","escorpio","sagitario"];
+var AUD_MIME={m4a:"audio/mp4",mp4:"audio/mp4",aac:"audio/aac",mp3:"audio/mpeg",ogg:"audio/ogg",oga:"audio/ogg",opus:"audio/ogg",wav:"audio/wav",webm:"audio/webm","3gp":"audio/3gpp",amr:"audio/amr",flac:"audio/flac"};
+function slugArchivo(n){return String(n||"audio").normalize("NFD").replace(/[^\x00-\x7f]/g,"").toLowerCase().replace(/[.][a-z0-9]+$/,"").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,40)||"audio"}
 var INSP={};
 function hydrateInsp(el){
   if(!window.ESTUDIO_STORAGE)return;
@@ -1095,6 +1103,22 @@ document.addEventListener("submit", function(ev){
     var tema=$("eTema").value.trim();if(!tema){toast("Escribe el tema.");return}
     sendNote("Encargo: "+tema,["### Tema o idea",tema,"","### Canales",ch0.join(", "),"","### Objetivo",$("eObj").value,"","### Fecha deseada",$("eFecha").value||"—","","### Público, tono, fuentes o material",$("eNotas").value.trim()||"—"].join(NL),"encargo","");
     f.reset();return}
+  if(f.id==="vForm"){guard(async function(){
+    var files=[].slice.call(($("vFiles")||{}).files||[]);if(!files.length){toast("Elige al menos un audio.");return}
+    if(!window.ESTUDIO_STORAGE){toast("Para subir audios entra con tu cuenta.");return}
+    var para=$("vPara").value;if(para&&files.length>1){toast("Con varios audios elige «Varios» y ponle a cada archivo el nombre del Short.");return}
+    var subidos=[],sello=new Date().toISOString().replace(/[^0-9]/g,"").slice(0,14);
+    for(var i=0;i<files.length;i++){var fl=files[i];
+      if(fl.size>25*1024*1024){toast(fl.name+" pesa más de 25 MB.");return}
+      var ext=((fl.name.match(/[.]([a-z0-9]+)$/i)||[])[1]||"m4a").toLowerCase();
+      var tipo=(fl.type&&fl.type.indexOf("audio/")===0)?fl.type:(AUD_MIME[ext]||"audio/mp4");
+      var nom=(para||slugArchivo(fl.name))+"-"+sello+"."+ext.replace(/[^a-z0-9]/g,"");
+      toast("Subiendo audio "+(i+1)+" de "+files.length+"…");
+      await window.ESTUDIO_STORAGE.upload("voces/"+nom,fl,tipo);subidos.push({path:"voces/"+nom,para:para||slugArchivo(fl.name),nombre:fl.name})}
+    await S.db.collection("feedback").add({piezaId:"",piezaTitulo:"Audios de voz",canal:"YouTube",tipo:"voces",texto:"Audios de voz subidos: "+subidos.map(function(x){return x.para}).join(", "),archivos:subidos,estado:"pendiente",autor:S.uid||"",creado:iso()});
+    await logEvent(null,"Subidos "+subidos.length+" audio"+(subidos.length>1?"s":"")+" de voz","Tú");
+    f.reset();toast("Listo: "+subidos.length+" audio"+(subidos.length>1?"s":"")+" subido"+(subidos.length>1?"s":"")+". Avisa a Claude o espera la próxima ronda.");
+  })()}
   if(f.id==="eForm"){guard(async function(){
     var ch=[].slice.call(document.querySelectorAll('input[name="eCh"]:checked')).map(function(x){return x.value});
     if(!ch.length){toast("Elige al menos un canal.");return}
